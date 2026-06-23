@@ -1,0 +1,330 @@
+\documentclass[11pt]{article}
+\usepackage[review]{acl}
+\usepackage{times}
+\usepackage{latexsym}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc}
+
+\emergencystretch=3em
+% --- ACL line-number overlap fix (required by build standards) ---
+\makeatletter\AtBeginDocument{\@ifpackageloaded{lineno}{\setlength{\linenumbersep}{6pt}\renewcommand\linenumberfont{\normalfont\scriptsize\color{gray}}\leftlinenumbers}{}}\makeatother
+
+\newtheorem{proposition}{Proposition}
+\newtheorem{definition}{Definition}
+\newtheorem{assumption}{Assumption}
+
+\newcommand{\todorun}[1]{\textcolor{blue}{\textbf{[}\,$\gg\!\gg\!\gg$ TO RUN: #1\,\textbf{]}}}
+\newcommand{\result}[1]{\textcolor{red}{\textbf{[RESULT PLACEHOLDER: #1]}}}
+\newcommand{\tbd}{\textcolor{red}{--}}
+\newcommand{\rea}{\mathrm{REA}}
+
+\newcommand{\rmg}{\mathrm{RM}}
+
+\title{Render-Equivalence: Self-Agreement Across Semantics-Preserving\\Renderings as a Label-Free Reliability Signal for\\Quantitative Vision-Language Reasoning over Scientific Figures}
+
+\author{Anonymous Authors \\ Affiliation withheld for double-blind review}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Vision-language models (VLMs) increasingly answer quantitative questions about scientific figures, yet their answers are known to be brittle to cosmetic, meaning-preserving changes in how a figure is drawn. We turn this brittleness from a diagnosis into a tool. A scientific figure is generated from underlying data by a rendering program, so the same data can be redrawn in many cosmetically different but semantically identical ways that share an exact ground-truth answer. We study \emph{render-equivalence}: the degree to which a VLM gives the same answer across such re-renderings. We make three claims, each to be validated empirically. First, render-equivalence agreement (REA), computed with no labels, is a strong predictor of correctness and supports selective prediction and calibration without any human annotation. Second, \emph{render marginalization} (RM), aggregating answers across re-renderings, improves accuracy at test time at no annotation cost. Third, because every figure is generated programmatically, error can be decomposed into a perception-extraction component and a reasoning component, isolating where models fail. We release a controlled generator that produces render-equivalence sets with exact numerical ground truth across common scientific plot families, together with a label-free reliability score and a test-time aggregation rule that drop into any chart-VLM pipeline. \textit{All quantitative claims in this draft are placeholders pending the experiments specified in Section~\ref{sec:experiments}.}
+\end{abstract}
+
+%================================================================
+\section{Introduction}
+\label{sec:intro}
+
+Scientific figures encode quantitative relationships that downstream readers must extract and reason over: reading a value off an axis, comparing two bars, identifying an extremum, or computing a derived quantity. Vision-language models (VLMs) are now routinely applied to these tasks, and headline accuracy on chart question answering has risen quickly \citep{masry2022chartqa,methani2020plotqa}. Yet a recurring and well-documented failure undercuts trust in these numbers: VLM answers change when a figure is redrawn in a cosmetically different but semantically identical way. Restyling the palette, axis aspect ratio, gridline density, or plotting library leaves the underlying data and the correct answer unchanged, but degrades and destabilizes model predictions \citep{robustcqa2024,losingplot2025,chartrvr2025}. This brittleness is, by now, an established observation rather than an open question.
+
+We argue that this same brittleness is a resource, and we arrive at it just as the community is converging on a broader idea: that a model's own \emph{consistency} can serve as a label-free signal of when to trust it. Recent work turns consistency across resampled responses, reasoning paths, model checkpoints, or multi-step geometric predictions into free confidence estimates \citep{khan2024consistency,decc2024,zoomconsistency2026}, and turns response resampling into label-free test-time accuracy gains for chart understanding \citep{chartcoca2025}; calibration of vision-language models is itself now an active target \citep{vlcalibration2026}. What every one of these varies is the model's \emph{output} (responses, paths, checkpoints) or a derived geometric quantity. None varies the one thing that is uniquely controllable for a scientific figure: how the \emph{same data} is drawn.
+
+A scientific figure is not a natural image; it is the output of a rendering program applied to data. The data fixes the ground-truth answer to any well-posed quantitative question, while the rendering style is a nuisance variable that a faithful reader should ignore. This structure is special: unlike natural-image augmentations (crops, flips) that can change content, unlike resampling a model's textual responses at a fixed input, and unlike consistency over reasoning paths or checkpoints, re-rendering the \emph{same data} produces a family of images that are guaranteed to be semantically equivalent and to share an exact, programmatically known answer. We call such a family a \emph{render-equivalence set} (Figure~\ref{fig:teaser}). It is the unique transform that is at once content-preserving, exactly verifiable, and applicable at test time with no labels.
+
+This paper asks what render-equivalence buys us once we stop using it only to diagnose failure. We study three uses, all of which require \emph{no human annotation}:
+
+\paragraph{(1) A label-free reliability signal.} For a given question, we measure how much a VLM's answers agree across a render-equivalence set. We define a \emph{render-equivalence agreement} score, $\rea$, that needs no ground truth. Our central empirical hypothesis is that $\rea$ predicts correctness well enough to drive selective prediction (abstain when agreement is low) and to calibrate confidence, outperforming label-free baselines such as token-probability confidence, verbalized confidence, and response-space self-consistency at a fixed image.
+
+\paragraph{(2) A free test-time accuracy gain.} Aggregating answers across a render-equivalence set, which we call \emph{render marginalization} ($\rmg$), should improve accuracy whenever errors are idiosyncratic to particular renderings rather than systematic. $\rmg$ uses no labels and adds only inference cost.
+
+\paragraph{(3) A controlled error decomposition.} Because each figure is generated from data, we can query intermediate quantities whose ground truth is also known, separating \emph{perception-extraction} errors (reading the wrong value) from \emph{reasoning} errors (computing incorrectly over correct values). This isolates where a model and where $\rmg$ help.
+
+We deliberately do not claim that re-rendering brittleness is a new finding; it is not. Our contribution is the constructive step: we situate render-equivalence in the lineage of label-free consistency signals \citep{khan2024consistency,zoomconsistency2026,chartcoca2025} and change the axis of variation to semantics-preserving re-rendering, which the figure setting uniquely permits, then show this single axis yields a reliability signal, a free accuracy gain, and a controlled diagnostic at once. Concretely, our contributions are:
+\begin{itemize}
+\itemsep0.2em
+\item A formalization of render-equivalence for quantitative figure reasoning, with a label-free agreement score $\rea$ and a label-free aggregation rule $\rmg$ (Section~\ref{sec:method}), whose precise delta from response-, path-, and checkpoint-consistency is given in Section~\ref{sec:related}.
+\item A simple analysis stating exactly when $\rmg$ helps and when it cannot (idiosyncratic vs.\ systematic error), with the independence assumption made explicit rather than buried (Section~\ref{sec:theory}).
+\item \textbf{RENDEQ}, a controlled benchmark and generator (Section~\ref{sec:benchmark}) that produces render-equivalence sets with exact numerical ground truth across plot families and question types, with \emph{single-style-factor} controllability for causal attribution, an out-of-style split, and a real-data anchor. It ships two reusable diagnostics: render-flip rate (instability) and render-equivalence robustness (style-averaged accuracy), alongside the perception/reasoning error decomposition.
+\item An experimental protocol (Section~\ref{sec:experiments}) designed to test whether $\rea$ beats label-free confidence baselines at predicting correctness (the decisive experiment), whether $\rmg$ yields accuracy gains over response-space test-time scaling \citep{chartcoca2025} at matched budget, and how both behave across models, plot types, and style factors.
+\end{itemize}
+
+To our knowledge, this is the first study to use semantics-preserving re-rendering of scientific figures as a label-free correctness predictor and test-time aggregation signal, as opposed to a robustness stress test. \textit{Novelty is a hypothesis until confirmed; see Section~\ref{sec:related} for the closest neighbors and the precise delta, and the README for the pre-submission novelty check.}
+
+%================================================================
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+  font=\small,
+  box/.style={draw, rounded corners, align=center, minimum height=8mm, inner sep=4pt},
+  data/.style={box, fill=blue!8},
+  img/.style={box, fill=gray!8, minimum width=20mm},
+  ans/.style={box, fill=green!8},
+  obox/.style={box, fill=orange!10, align=center},
+  >={Stealth[length=2mm]}
+]
+% Row 1: data -> renderer
+\node[data] (data) {Data $D$ + question $q$\\exact answer $a^\star(D,q)$};
+% Row 2: three renderings (their own columns, no crossing)
+\node[img, below left=10mm and 14mm of data] (x1) {render $x_1$\\ {\scriptsize style $\theta_1$}};
+\node[img, below=10mm of data] (x2) {render $x_2$\\ {\scriptsize style $\theta_2$}};
+\node[img, below right=10mm and 14mm of data] (x3) {render $x_3$\\ {\scriptsize style $\theta_3$}};
+\draw[->] (data) -- (x1);
+\draw[->] (data) -- (x2);
+\draw[->] (data) -- (x3);
+% Row 3: VLM answers stacked under each render
+\node[ans, below=7mm of x1] (y1) {$\hat y_1$};
+\node[ans, below=7mm of x2] (y2) {$\hat y_2$};
+\node[ans, below=7mm of x3] (y3) {$\hat y_3$};
+\draw[->] (x1) -- node[right,font=\scriptsize]{VLM $f$} (y1);
+\draw[->] (x2) -- (y2);
+\draw[->] (x3) -- (y3);
+% Row 4: two outputs side by side (converging layout, single arrows)
+\node[obox, below=9mm of y1] (rea) {\textbf{REA} (no labels)\\$=$ agreement of $\{\hat y_i\}$\\\scriptsize $\Rightarrow$ reliability / abstain};
+\node[obox, below=9mm of y3] (rm) {\textbf{RM} (no labels)\\$=$ aggregate $\{\hat y_i\}$\\\scriptsize $\Rightarrow$ answer + accuracy};
+\draw[->] (y1) -- (rea);
+\draw[->] (y2) -- (rea);
+\draw[->] (y3) -- (rm);
+\draw[->] (y2) -- (rm);
+\end{tikzpicture}
+\captionof{figure}{\textbf{Render-equivalence turns a known brittleness into a label-free signal.} The same data $D$ and question $q$ are drawn under different cosmetic styles $\theta_i$, all sharing the exact answer $a^\star$. A faithful reader would return the same answer for every rendering. We use the agreement of a VLM's answers $\{\hat y_i\}$ two ways, neither of which needs ground truth: as a reliability score (REA) for selective prediction, and as an aggregation rule (render marginalization, RM) that improves test-time accuracy. Ground truth is used only to \emph{evaluate} these signals, never to compute them.}
+\label{fig:teaser}
+\end{figure*}
+
+%================================================================
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{Chart and scientific-figure reasoning.} Benchmarks for chart understanding and quantitative figure reasoning are mature \citep{kahou2018figureqa,methani2020plotqa,masry2022chartqa}, and recent work pushes accuracy through programmatic data synthesis and verifiable-reward training \citep{chartverse2026,chartrl2026,chartrvr2025,chartgen2025}, or evaluates fine-grained chart grounding and cross-chart alignment \citep{chartab2025}. These synthesize \emph{diverse} charts or compare \emph{different} charts; we instead hold the data fixed and vary only nuisance style, so agreement is the target rather than difference. They also require ground-truth answers to compute their training reward; our method is label-free at use time and targets reliability and free test-time gains rather than a new state-of-the-art accuracy.
+
+\paragraph{Robustness of figure reasoning.} A line of work documents that VLM chart answers degrade under visual perturbation and restyling \citep{robustcqa2024,losingplot2025}, with smaller models especially brittle \citep{chartrvr2025}, and that perturbations reshape uncertainty and miscalibration even in RL-finetuned models \citep{robustcot2026}. We build directly on this established finding: it is the premise that makes render-equivalence informative. The delta is constructive. Prior work measures brittleness to argue models are unreliable; we use cross-rendering agreement as an operational, label-free \emph{predictor} of when an individual answer is reliable, and as a rule that \emph{recovers} accuracy.
+
+\paragraph{Perception vs.\ reasoning and prior-vs-evidence conflict.} Recent VLM work separates perception from reasoning via perception rewards \citep{perceptionr1_2026,pearl2026,vtriune2026} and probes whether models follow visual evidence or language/commonsense priors when the two conflict \citep{vfat2026,cdhbench2026,seeorguess2026}. These study \emph{conflict} (evidence pitted against priors) and largely require curated or annotated conflict sets. Our error decomposition is complementary and label-free: it uses programmatic ground truth on \emph{non-conflicting} figures to separate value-reading errors from arithmetic/reasoning errors.
+
+\paragraph{Consistency as a label-free confidence signal.} A fast-growing line treats a model's self-consistency as a free reliability signal: over reasoning paths at a fixed input \citep{wang2023selfconsistency}, over resampled or paraphrased responses \citep{khan2024consistency,decc2024}, over model checkpoints, or over a multi-step geometric quantity in a grounding pipeline \citep{zoomconsistency2026}. In parallel, response resampling has been turned into label-free test-time accuracy gains for chart understanding \citep{chartcoca2025}, and confidence calibration for vision-language models is an active target, though current methods require training and labels \citep{vlcalibration2026}. Classical test-time augmentation aggregates predictions over input perturbations, but predominantly for embedding-based classification with pixel-level augmentations that can alter content. Our delta is fourfold. (i) \emph{Axis of variation:} we vary the input through semantics-preserving \emph{re-rendering of the same data}, an axis that is content-preserving and exactly verifiable by construction, which response/path/checkpoint consistency and content-altering pixel augmentation are not, and which the figure setting uniquely permits. (ii) \emph{Two uses from one mechanism:} the same render-equivalence set yields both a reliability score (REA) and a free accuracy gain (RM), where the closest neighbors target only abstention \citep{khan2024consistency}, only accuracy via response resampling \citep{chartcoca2025}, or require training \citep{vlcalibration2026}. (iii) \emph{Continuous quantitative answers} with exact programmatic ground truth and a perception/reasoning error decomposition, not only categorical VQA. (iv) A matched-budget head-to-head against response-space test-time scaling \citep{chartcoca2025} and against token-/verbalized-confidence and response-consistency baselines (Section~\ref{sec:experiments}). Selective prediction and calibration provide our evaluation framing \citep{elyaniv2010foundations,guo2017calibration,srinivasan2024selective}, and test-time compute scaling motivates the cost we pay for $\rmg$ \citep{snell2024scaling}.
+
+A novelty comparison against the closest works is given in Table~\ref{tab:novelty}; every row must be verified against the cited source before submission.
+
+\begin{table*}[t]
+\centering
+\resizebox{\textwidth}{!}{%
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lccccc}
+\toprule
+\textbf{Work} & \textbf{Semantics-preserving} & \textbf{Exact GT} & \textbf{Label-free at} & \textbf{Continuous} & \textbf{Goal} \\
+ & \textbf{input transform} & \textbf{(programmatic)} & \textbf{use time} & \textbf{answers} & \\
+\midrule
+\citet{robustcqa2024} (RobustCQA) & yes (perturb) & partial & n/a (eval only) & no & diagnose brittleness \\
+\citet{losingplot2025} (Losing the Plot) & yes (corrupt) & no & n/a (eval only) & no & diagnose brittleness \\
+\citet{khan2024consistency} & no (resample responses) & no & yes & no & selective VQA \\
+\citet{zoomconsistency2026} (Zoom Consistency) & no (zoom geometry) & no & yes & no & confidence (grounding) \\
+\citet{chartcoca2025} (Chart-CoCa) & no (resample responses) & yes (synth.) & yes & partial & accuracy (test-time) \\
+\citet{wang2023selfconsistency} (self-consistency) & no (paths, fixed input) & no & yes & no & accuracy \\
+\citet{chartrl2026} (Chart-RL) & no & yes & no (needs labels) & partial & accuracy (train) \\
+\midrule
+\textbf{This work (Render-Equivalence)} & \textbf{yes (re-render data)} & \textbf{yes} & \textbf{yes} & \textbf{yes} & \textbf{reliability + free accuracy} \\
+\bottomrule
+\end{tabular}}
+\captionof{table}{Positioning against the closest works. ``Label-free at use time'' means the method needs no ground truth when applied (ground truth is used only for offline evaluation). The two nearest neighbors are \citet{zoomconsistency2026} (consistency as free confidence, different signal and domain) and \citet{chartcoca2025} (label-free test-time accuracy via response resampling). Rows are \texttt{[UNVERIFIED]} until each is confirmed against the source; see README.}
+\label{tab:novelty}
+\end{table*}
+
+%================================================================
+\section{Method}
+\label{sec:method}
+
+\subsection{Render-equivalence sets}
+Let $D$ be the data underlying a figure and $q$ a quantitative question with an exact answer $a^\star(D,q)$ computable from $D$ by a deterministic program (e.g., ``what is the value of series A at $x=3$?'', ``which bar is tallest?'', ``what is the mean of the plotted values?''). A renderer $R$ maps data and a style configuration $\theta \in \Theta$ to an image, $x = R(D;\theta)$. The style $\theta$ controls nuisance factors that do not change the encoded data: plotting library, color palette, theme, gridline presence/density, aspect ratio, marker shape, font, tick density, legend placement, and image resolution.
+
+\begin{definition}[Render-equivalence set]
+Given $(D,q)$ and $K$ style configurations $\theta_1,\dots,\theta_K$, the render-equivalence set is $\mathcal{X}(D,q) = \{x_i = R(D;\theta_i)\}_{i=1}^K$. By construction, every $x_i$ shares the same exact answer $a^\star(D,q)$.
+\end{definition}
+
+A VLM $f$ produces a parsed answer $\hat y_i = \mathrm{parse}\big(f(x_i,q)\big)$ for each rendering. We treat $f$ as a black box; only its emitted answers are used.
+
+\subsection{Render-equivalence agreement (REA): a label-free reliability score}
+We score reliability by how much the answers agree across the set, with the form depending on the answer type.
+
+\paragraph{Categorical answers} (e.g., ``which series is largest''). Let $m$ be the modal answer among $\{\hat y_i\}$. We define
+\begin{equation}
+\rea_{\text{cat}}(D,q) = \frac{1}{K}\sum_{i=1}^{K}\mathbf{1}[\hat y_i = m] \in (0,1].
+\end{equation}
+
+\paragraph{Continuous answers} (e.g., a read-off value). Let $\tilde y$ be the median of $\{\hat y_i\}$ and $s$ a robust scale (median absolute deviation). We define a bounded, scale-aware agreement
+\begin{equation}
+\rea_{\text{num}}(D,q) = \frac{1}{K}\sum_{i=1}^{K}\mathbf{1}\!\left[\frac{|\hat y_i - \tilde y|}{|\tilde y|+\varepsilon} \le \tau\right],
+\end{equation}
+for a relative tolerance $\tau$ and small $\varepsilon>0$. $\rea$ is computed \emph{without any ground truth}; it is purely a property of the model's own answers across renderings.
+
+\paragraph{Use.} $\rea$ serves as a confidence score for (i) selective prediction: abstain when $\rea < t$ for a chosen threshold $t$, tracing a risk--coverage curve; and (ii) calibration: bin by $\rea$ and compare to empirical accuracy.
+
+\subsection{Render marginalization (RM): a label-free aggregation rule}
+We aggregate the per-rendering answers into a single prediction:
+\begin{equation}
+\hat y_{\rmg} =
+\begin{cases}
+\text{mode}(\{\hat y_i\}) & \text{categorical},\\[2pt]
+\text{median}(\{\hat y_i\}) & \text{continuous}.
+\end{cases}
+\end{equation}
+$\rmg$ uses no labels and costs $K$ forward passes. Section~\ref{sec:theory} states when it helps.
+
+\subsection{Perception/reasoning error decomposition}
+For multi-step questions, the program that computes $a^\star$ also exposes the intermediate quantities it consumes (e.g., the individual values being averaged). We additionally query the model for these intermediate reads. An instance is a \emph{perception-extraction error} if any required intermediate read is wrong; a \emph{reasoning error} if all reads are correct but the final answer is wrong. This decomposition needs only programmatic ground truth, no human annotation, and lets us ask whether $\rmg$ repairs perception or reasoning failures.
+
+\subsection{The generator and benchmark}
+The render-equivalence sets, the controlled style space, and the two reliability diagnostics are packaged as a released benchmark, \textbf{RENDEQ}, described in Section~\ref{sec:benchmark}.
+
+%================================================================
+\section{Analysis}
+\label{sec:theory}
+
+We give a deliberately small, honest analysis of when render marginalization can and cannot help. The point is to delimit claims, not to dress the method in decorative theory.
+
+Fix $(D,q)$ with categorical answer $a^\star$. Let $E_i = \mathbf{1}[\hat y_i \neq a^\star]$ be the per-rendering error indicator.
+
+\begin{assumption}[Idiosyncratic errors]
+\label{ass:indep}
+Conditional on $(D,q)$, the errors $\{E_i\}$ are exchangeable with $\Pr[E_i=1]=p$, and for the modal vote the per-rendering wrong answers do not concentrate on a single alternative more than the correct answer does.
+\end{assumption}
+
+\begin{proposition}[Majority vote under idiosyncratic error]
+\label{prop:majority}
+Under Assumption~\ref{ass:indep} with mutually independent $\{E_i\}$ and $p<\tfrac12$, the error of the modal vote $\hat y_{\rmg}$ over $K$ renderings is non-increasing in $K$ and tends to $0$ as $K\to\infty$; for odd $K$ it is $\sum_{j>K/2}\binom{K}{j}p^{j}(1-p)^{K-j}$.
+\end{proposition}
+
+\begin{proof}[Proof sketch]
+This is the Condorcet jury bound. With independent Bernoulli$(p)$ errors and $p<1/2$, the probability that more than half of $K$ votes are wrong is the stated binomial tail, which is monotone decreasing in $K$ and vanishes in the limit by the law of large numbers applied to $\tfrac1K\sum_i E_i \to p < 1/2$. The full statement requires the tie/plurality condition in Assumption~\ref{ass:indep} for the multi-class case. A complete proof is in Appendix~\ref{app:proof}; the human authors must verify it independently before submission.
+\end{proof}
+
+\paragraph{What this does \emph{not} say.} The independence in Proposition~\ref{prop:majority} is an idealization. If a model has a \emph{systematic} bias that survives re-rendering (it consistently misreads a particular axis convention regardless of style), then the $E_i$ are positively correlated and concentrate on the same wrong answer; majority vote then cannot fix the error and $\rmg$ provides no benefit. For continuous answers, median aggregation reduces \emph{variance} from idiosyncratic reading noise but does not remove \emph{bias} from a systematic misread. We therefore expect $\rmg$ to help most where per-rendering errors are style-induced and idiosyncratic, and to help least where errors are stylistically invariant. This expectation is itself an empirical claim, tested in Section~\ref{sec:experiments} via the error decomposition and the style-factor ablation. We make no calibration or risk--coverage guarantee for $\rea$; its predictive value for correctness is established empirically, not proven.
+
+%================================================================
+\section{The RENDEQ Benchmark}
+\label{sec:benchmark}
+
+We package the construction as \textbf{RENDEQ}, a controlled benchmark and generator for render-equivalence. Its design goal is not scale but \emph{control}: every instance carries exact ground truth, and the only thing that varies within a render-equivalence set is cosmetic style, so any answer change is attributable to style rather than to data, question, or sampling.
+
+\paragraph{Instance.} Each instance is a tuple $(D, q, a^\star, \{r_j\}, \{(\theta_i, x_i)\}_{i=1}^{K})$: data $D$, a question $q$, the exact answer $a^\star$, the exact intermediate reads $\{r_j\}$ that the answer program consumes, and $K$ renderings $x_i = R(D;\theta_i)$ with their logged style configurations $\theta_i$ (default $K{=}8$).
+
+\paragraph{Axes.} RENDEQ varies four axes independently (Table~\ref{tab:bench}). Plot families and question types fix \emph{what} is asked; the style-factor groups define $\Theta$ and are \emph{individually togglable} so a single factor can be varied with all others held fixed (the basis of the causal style-factor attribution in E5); difficulty controls (number of series/points, value precision, near-ties, overlap) set how hard the read is.
+
+\paragraph{Splits.} (a) An \emph{in-style} split where renderings are drawn from the full style space. (b) An \emph{out-of-style} split that holds out an entire style family or plotting library at test time, to check that REA/RM do not depend on having seen a style. (c) A \emph{real-data anchor}: instances built by re-rendering tables from an existing public benchmark, so the same real data appears under our controlled styles (external validity; depends on benchmarks that expose tables).
+
+\paragraph{Diagnostics (released with the benchmark).} Beyond REA and RM, RENDEQ defines two label-free, per-instance diagnostics that are reusable independently of our method:
+\begin{itemize}
+\itemsep0.15em
+\item \textbf{Render-Flip Rate (RFR):} the fraction of render-equivalence sets whose answer is not constant across renderings, i.e.\ $\mathrm{RFR} = \frac{1}{|\mathcal{D}|}\sum \mathbf{1}[\,|\{\hat y_i\}| > 1\,]$. RFR measures \emph{instability} and is defined without ground truth.
+\item \textbf{Render-Equivalence Robustness (RER):} style-averaged accuracy, $\mathrm{RER} = \frac{1}{K}\sum_i \mathrm{acc}(\hat y_i)$, the complement to single-render luck. RER needs ground truth and is reported only for evaluation.
+\end{itemize}
+Together with the perception/reasoning split, these let a practitioner report not just ``how accurate'' but ``how stable, and unstable in what way.''
+
+\begin{table}[h]
+\centering
+\setlength{\tabcolsep}{4pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{ll}
+\toprule
+\textbf{Axis} & \textbf{Levels (illustrative)} \\
+\midrule
+Plot family & bar, grouped/stacked bar, line, scatter, pie, log-axis \\
+Question type & value read, comparison, extremum, trend sign, arithmetic \\
+Style group $\Theta$ & library, palette, theme, gridlines, aspect ratio, \\
+ & marker/line, font, tick density, legend, resolution \\
+Difficulty & \#series, \#points, precision, near-ties, overlap \\
+\bottomrule
+\end{tabular}}
+\captionof{table}{RENDEQ axes. Style groups are individually togglable so a single nuisance factor can be varied in isolation (basis of the style-factor attribution in E5).}
+\label{tab:bench}
+\end{table}
+
+%================================================================
+\section{Experiments}
+\label{sec:experiments}
+
+This section specifies the experiments to run. \textbf{No results are reported yet; every number below is a placeholder.} The most decisive experiment (E1) is run first as a positive control.
+
+\paragraph{Models.} Open-weight VLMs runnable on a few GPUs: Qwen2.5-VL (7B and 3B) \citep{qwen25vl}, InternVL (8B) \citep{internvl3}, and LLaVA-OneVision (7B) \citep{llavaonevision}; plus a small-$N$ slice of API models for breadth. \emph{Verify exact current model names/versions at run time.}
+
+\paragraph{Data.} (a) RENDEQ (Section~\ref{sec:benchmark}), with $K{=}8$ renderings per instance unless ablated, reported on both the in-style and out-of-style splits. (b) The real-data anchor: re-render instances from an existing chart benchmark whose source tables are available, so the same data is restyled. \emph{Verify which public benchmarks expose underlying tables before relying on this.}
+
+\paragraph{Metrics.} Accuracy (relaxed tolerance $\tau{=}5\%$ for continuous reads, exact for categorical); the RENDEQ diagnostics RFR (instability) and RER (style-averaged accuracy); AUROC of a confidence score for predicting correctness; risk--coverage AUC and accuracy at fixed coverage; expected calibration error (ECE); paired accuracy deltas. Report mean and 95\% bootstrap CIs over $\ge 3$ seeds; test accuracy deltas with a paired bootstrap (continuous) or McNemar (categorical).
+
+\paragraph{Baselines.} Label-free confidence: token/sequence probability; verbalized confidence; response-space self-consistency at a fixed image \citep{wang2023selfconsistency}; prompt-ensemble agreement; and the consistency signal of \citet{khan2024consistency}. Accuracy: response-space test-time scaling via candidate-conditioned answering \citep{chartcoca2025}, compared to $\rmg$ \emph{at matched sample budget} ($K$ resampled responses vs.\ $K$ renderings). As a trained-calibration reference point we note \citet{vlcalibration2026}, which (unlike us) needs training and labels. \emph{Verify these are the strongest current baselines at run time.}
+
+\subsection*{E1 (positive control, run first): does REA predict correctness?}
+\todorun{For each model and plot family, compute $\rea$ and each baseline confidence per instance; evaluate AUROC and risk--coverage against exact ground truth. Primary claim: $\rea$ matches or beats the strongest label-free baseline at predicting correctness. Supports contribution (1); reduces the killer objection (``this is just self-consistency'').}
+\noindent Expected output (Table~\ref{tab:e1}): \result{AUROC of REA vs.\ baselines, per model}. If $\rea$ does not beat response-space self-consistency, the paper reframes as a controlled diagnostic plus an honest negative comparison (see README).
+
+\begin{table}[h]
+\centering
+\setlength{\tabcolsep}{4pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lccc}
+\toprule
+Confidence & AUROC$\uparrow$ & R--C AUC$\uparrow$ & ECE$\downarrow$ \\
+\midrule
+Token prob.        & \tbd & \tbd & \tbd \\
+Verbalized conf.   & \tbd & \tbd & \tbd \\
+Self-consist.\ (fixed img) & \tbd & \tbd & \tbd \\
+\citet{khan2024consistency} & \tbd & \tbd & \tbd \\
+\textbf{REA (ours)} & \tbd & \tbd & \tbd \\
+\bottomrule
+\end{tabular}}
+\captionof{table}{E1: predicting correctness without labels (one representative model; full grid in appendix). Cells (\tbd) are filled once experiments run.}
+\label{tab:e1}
+\end{table}
+
+\subsection*{E2: does render marginalization improve accuracy?}
+\todorun{Compare single-render accuracy, RER (style-averaged), $\rmg$ accuracy, response-space self-consistency, and candidate-conditioned answering \citep{chartcoca2025} \emph{at matched sample budget} ($K$ resampled responses vs.\ $K$ renderings), across models and plot families, with paired significance tests. Also report RFR per family. Claim: $\rmg$ gives consistent gains, larger where RFR is high, and is competitive with or complementary to response-space scaling. Supports contribution (2).}
+\noindent Expected output: \result{accuracy deltas $\rmg$ vs.\ single-render and vs.\ \citet{chartcoca2025} at matched budget, with CIs}.
+
+\subsection*{E3: where do errors live, and what does RM fix?}
+\todorun{Using the perception/reasoning decomposition, report the fraction of perception vs.\ reasoning errors and which class $\rmg$ repairs. Claim: $\rmg$ preferentially fixes idiosyncratic perception errors, consistent with Section~\ref{sec:theory}. Supports contribution (3) and the analysis.}
+
+\subsection*{E4: calibration.}
+\todorun{Reliability diagrams and ECE using $\rea$-based confidence vs.\ baselines. Claim: $\rea$ yields better-calibrated confidence.}
+
+\subsection*{E5: sensitivity and ablations.}
+\todorun{(a) Vary $K\in\{2,4,8,16\}$: accuracy/AUROC vs.\ inference cost. (b) Single-style-factor ablation: which nuisance factors (aspect ratio, palette, gridlines, library) drive disagreement most. Claim: small $K$ already captures most of the benefit; identify the most destabilizing factors.}
+
+\subsection*{E6 (optional extension; compute-permitting): label-free render-consistency fine-tuning.}
+\todorun{Fine-tune a 3--7B VLM with a label-free objective that rewards cross-render agreement (no ground-truth answers), and test whether invariance and accuracy both improve, with held-out plot families to check generalization. Framed as an extension, not a core claim, to keep the contribution tight.}
+
+%================================================================
+\section{Discussion}
+We expect render-equivalence to be most useful exactly where it is most needed: small and mid-size open VLMs that are deployable but brittle, where a label-free reliability signal and a cheap accuracy recovery are valuable and where human annotation is unavailable. The error decomposition gives practitioners a diagnostic that distinguishes ``cannot read the figure'' from ``cannot compute over it,'' which prescribe different fixes.
+
+%================================================================
+\section{Limitations}
+The method assumes figures are programmatically renderable, so it applies to generated/synthetic figures and to real figures only when underlying data or faithful re-plots are available; it does not directly handle scanned or photographed figures. Render marginalization cannot fix systematic, style-invariant errors and adds $K\times$ inference cost. The generator's style space, while broad, is finite and may not cover all real-world figure conventions; external validity rests on the re-rendered-benchmark anchor (E2), which depends on benchmarks exposing source tables. All empirical claims are pending the experiments in Section~\ref{sec:experiments}; if E1 fails, the central claim is withdrawn and the paper is reframed honestly.
+
+%================================================================
+\section{Ethics and Reproducibility}
+The work uses public models and synthetic, programmatically generated figures; no human subjects or private data are involved. We will release the generator, the agreement/aggregation code, and all evaluation scripts with pinned versions and seeds. The reproducibility checklist for the target venue will be completed at submission. AI tools assisted in drafting; all proofs, method components, and claims are verified by the human authors, who take full responsibility.
+
+\appendix
+\section{Complete proof of Proposition~\ref{prop:majority}}
+\label{app:proof}
+\textit{To be completed and independently verified by the human authors. The binary case is the standard Condorcet bound; the multi-class plurality case requires the tie-handling condition in Assumption~\ref{ass:indep} and should be stated carefully or the claim restricted to the binary/modal-vs-rest reduction.}
+
+\bibliography{rendereq}
+
+\end{document}

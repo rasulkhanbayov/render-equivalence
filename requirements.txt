@@ -1,0 +1,18 @@
+# Python dependencies for the Render-Equivalence execution layer
+# (rendeq_generator.py + rendereq_metrics.py). The paper itself needs only a TeX
+# distribution; these are for running the experiments.
+#
+# Install:  pip install -r requirements.txt
+
+numpy>=1.24            # metrics + generator (numpy-only metrics; generator core)
+matplotlib>=3.7        # primary rendering backend (always required)
+
+# --- optional, for the `library` style axis (a second rendering backend) ---
+plotly>=5.0,<6         # plotly rendering backend
+kaleido==0.2.1         # PNG export for plotly. PINNED: kaleido 1.x is INCOMPATIBLE with
+                       # plotly 5.x (write_image breaks). Use 0.2.1 with plotly 5.x, OR
+                       # upgrade to plotly>=6.1.1 + kaleido>=1.x together.
+
+# Tested on: Python 3.13, numpy 2.1.3, matplotlib 3.10.0, plotly 5.24.1, kaleido 0.2.1.
+# bokeh is intentionally NOT a dependency: its PNG export needs selenium + a headless
+# browser, so the generator omits it from the style space (see PHASE1_STATUS.md).

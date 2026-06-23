@@ -1,0 +1,156 @@
+=====================================================================
+ RENDER-EQUIVALENCE -- EXPERIMENT RUNBOOK (for the student running this)
+=====================================================================
+
+------------------------------------------------------------------
+*** READ THIS BOX FIRST -- CRITICAL INSTRUCTIONS ***
+------------------------------------------------------------------
+1. RUN E1 FIRST. E1 is the positive control and the make-or-break test.
+   If E1 fails (REA does NOT beat the best label-free baseline at
+   predicting correctness), STOP and re-scope the paper as a controlled
+   diagnostic + honest negative result. Do NOT proceed to polish E2-E6
+   on top of a failed E1. See "IF E1 FAILS" below.
+
+2. NEVER let ground truth leak into REA or RM. REA and RM are LABEL-FREE
+   by definition. Ground truth is used ONLY to score them afterward.
+   If you find yourself using the answer key to compute a confidence
+   score, you have broken the core claim.
+
+3. EVERYTHING the paper currently states as a number is a PLACEHOLDER.
+   Replace each [RESULT PLACEHOLDER] / "--" cell with a real measured
+   value + a 95% CI. Do not paraphrase expected results as if measured.
+
+4. VERIFY before you cite or buy hardware time:
+   - exact current model names/versions (see Models below),
+   - which public chart benchmarks expose underlying data tables,
+   - the ICLR 2027 submission deadline when the CFP is posted,
+   - every author row in the .bib and every row of Table 1 (novelty).
+
+5. SEEDS + CIs ALWAYS. >= 3 seeds, report mean and 95% bootstrap CI.
+   No single-run numbers in the paper.
+------------------------------------------------------------------
+
+WHAT YOU ARE TESTING
+--------------------
+Claim 1 (E1): Render-Equivalence Agreement (REA), computed with no labels,
+  predicts whether an answer is correct, AND beats label-free baselines
+  (token prob, verbalized confidence, response self-consistency at fixed
+  image, Khan & Fu 2024). THIS IS THE PAPER.
+Claim 2 (E2): Render Marginalization (RM) raises accuracy for free.
+Claim 3 (E3): Programmatic ground truth lets you split perception vs
+  reasoning errors; RM mostly fixes idiosyncratic perception errors.
+Claim 4 (E4/E5): REA calibrates; small K suffices; identify worst factors.
+Optional (E6): label-free render-consistency fine-tune helps.
+
+RESOURCES (mid compute: a few GPUs)
+-----------------------------------
+Open-weight subject models (VERIFY exact versions at run time):
+  - Qwen2.5-VL-7B-Instruct and -3B   (primary; fit on 1-2 GPUs)
+  - InternVL (~8B)                   (second family)
+  - LLaVA-OneVision-7B               (third family)
+API models for a SMALL-N breadth slice only (cost!): one GPT-class,
+  one Claude, one Gemini. Use a few hundred items, not the full set.
+Inference: batch with vLLM or HF + flash-attn. RM costs K forward passes
+  per item; start with K=8. The full open-model grid should fit comfortably
+  on a few GPUs over a few days.
+
+DATA
+----
+A) Synthetic (your generator): bar / grouped-stacked bar / line /
+   scatter / pie / log-axis. Question types: value read, pairwise
+   comparison, extremum, trend/slope sign, arithmetic-over-reads.
+   For each (D,q): compute exact answer a* AND intermediate reads;
+   render K=8 style-randomized images (vary library, palette, theme,
+   gridlines, aspect ratio, marker, font, tick density, legend, DPI).
+B) Real-data anchor: take a public benchmark that EXPOSES source tables,
+   re-plot the same data in your styles. This gives external validity.
+   VERIFY which benchmarks expose tables before relying on this.
+
+PILOT BEFORE THE FULL RUN
+-------------------------
+Run the entire pipeline end-to-end on ONE model x ONE plot family x
+~100 items x K=4. Confirm: parsing works, REA/RM compute, AUROC/risk-
+coverage produce sane curves, logging captures per-rendering answers and
+intermediate reads. Only then scale up. Budget the pilot as day 1.
+
+EXPERIMENT PROTOCOL
+-------------------
+E1 (FIRST). For every item, record per-rendering answers; compute REA
+   (rendereq_metrics.rea_categorical / rea_numeric) and each baseline
+   confidence. Score each confidence against correctness with AUROC and
+   risk-coverage AUC; report ECE. Primary table: REA vs baselines per
+   model. WIN CONDITION: REA's AUROC >= best baseline's, ideally with
+   non-overlapping CIs on the difference (use paired bootstrap on the
+   per-item correctness/scores).
+
+E2. Compare accuracy of: single render (avg over renders), RM (mode/
+   median), response self-consistency at a fixed image, AND
+   candidate-conditioned answering (Chart-CoCa, Jiang & Luo 2025) at a
+   MATCHED sample budget (K resampled responses vs K renderings). Paired
+   tests: McNemar (categorical), paired bootstrap on per-item squared
+   error (continuous). Report RFR (instability) and RER (style-averaged
+   accuracy) per plot family. Expect small but consistent RM gains,
+   larger where RFR is high; RM should be competitive with / complementary
+   to response-space scaling.
+
+E3. Using intermediate reads, label each error perception vs reasoning.
+   Report the split and which class RM repairs. Tie back to the Analysis:
+   RM should help idiosyncratic perception errors, not systematic ones.
+
+E4. Reliability diagrams + ECE for REA vs baselines.
+
+E5. (a) K in {2,4,8,16}: plot accuracy/AUROC vs cost; find the knee.
+    (b) Single-factor ablation: vary ONE style factor at a time; rank
+        factors by how much disagreement they induce.
+
+E6 (optional, compute-permitting). Fine-tune a 3-7B model with a
+   label-free reward = cross-render agreement (NO ground-truth answers).
+   Hold out whole plot families to test generalization. Frame as an
+   extension; do not let it become the headline.
+
+METRICS TO REPORT (exact list)
+------------------------------
+  - Accuracy (exact for categorical; relative tolerance tau=5% for reads)
+  - RFR (render-flip rate, instability) and RER (style-averaged accuracy)
+  - AUROC of each confidence score vs correctness
+  - Risk-coverage curve + AUC; accuracy at fixed coverage (e.g., 50%, 80%)
+  - ECE (reliability diagram in appendix)
+  - Paired significance: McNemar (categorical), paired bootstrap (cont.)
+  - Matched-budget accuracy vs Chart-CoCa candidate-conditioned answering
+  - >= 3 seeds; mean + 95% bootstrap CI on every headline number
+All of these are implemented in rendereq_metrics.py (incl. render_flip_rate,
+render_equivalence_robustness).
+
+FLAG-BACK TRIGGERS (stop and reconsider / ask for help if...)
+-------------------------------------------------------------
+  - E1: REA's AUROC <= best baseline across all models -> re-scope (below).
+  - REA looks great but ONLY because high-agreement items are
+    systematically wrong (Regime B in the smoke test). Check that high
+    REA tracks high accuracy, not high agreement on wrong answers.
+  - RM "gains" vanish under matched inference budget vs self-consistency.
+    (You must match samples: K renders vs K resampled responses.)
+  - The real-data anchor can't be built because no benchmark exposes
+    tables -> rely on synthetic + state external-validity as a limitation.
+  - Parsing errors dominate (model answers not machine-parseable) -> fix
+    the prompt/parse, or these masquerade as disagreement.
+
+IF E1 FAILS (honest fallback)
+-----------------------------
+Reframe the paper as: "A controlled, label-free testbed for quantitative
+figure reasoning, with a clean negative result: cross-rendering agreement
+does NOT outperform existing confidence signals, and here is exactly why
+(systematic vs idiosyncratic error decomposition)." This is still a
+publishable, useful contribution given the released generator. Update the
+abstract, intro contributions, and Section 5 accordingly. Do not bury the
+negative result.
+
+INTEGRITY / HONESTY NOTES
+-------------------------
+  - Report the inference cost of RM honestly (K x). It is not free compute,
+    only free of labels.
+  - State that RM cannot fix systematic, style-invariant errors.
+  - Match baselines' compute budgets; an unfair budget invalidates E2.
+  - Release generator + code + seeds. Pin model versions/weights hashes.
+  - AI tools assisted in drafting; you are responsible for verifying every
+    proof, claim, and citation before submission.
+=====================================================================
