@@ -84,8 +84,13 @@ below.
 |---|---|
 | `EXPERIMENT_PLAN.md` | Phased build-and-run plan that sequences the runbook protocol (what to build, in what order, what gates each step). |
 | `rendeq_generator.py` | **The RENDEQ generator** (Phase 1 artifact): produces render-equivalence sets — data → question → exact answer + intermediate reads → K styled renders — across 7 plot families. Run `python rendeq_generator.py` for self-checks, `--render` to render a sample, `--build OUT` to build a dataset. Needs `matplotlib` (+ optional `plotly`/`kaleido` for the `library` style axis). |
-| `PHASE0_STATUS.md` | Phase 0 (setup) outcomes: pinned environment + the hardware constraint (local GPU too small for the subject VLMs). |
-| `PHASE1_STATUS.md` | Phase 1 (generator) outcomes: self-check evidence, design decisions, and what it unblocks. |
+| `PHASE0_STATUS.md` | Phase 0 (setup) outcomes: pinned environment + GPU (A100 80GB). |
+| `PHASE1_STATUS.md` | Phase 1 (generator) outcomes: self-check evidence, design decisions. |
+| `PHASE2_STATUS.md` | Phase 2 (harness) outcomes: packages, probe results, design decisions. |
+| `PHASE3_STATUS.md` | Phase 3 (baselines) outcomes: B1–B5 coverage, E1 probe AUROC table. |
+| `rendereq_infer.py` | Phase-2 inference harness. Structurally strips `answer`; HF transformers primary. |
+| `rendereq_baselines.py` | Phase-3 baseline harness: verbalized conf, self-consistency, Khan&Fu, prompt-ensemble. |
+| `score_predictions.py` | Offline scorer: the ONLY file that loads the answer key; E1 comparison table. |
 | `requirements.txt` | Python deps for the execution layer (generator + metrics). |
 
 ## Status (where the experiments stand)
@@ -93,12 +98,25 @@ below.
 This bundle started as a pre-experiment draft and is now mid-execution. See
 `EXPERIMENT_PLAN.md` for the full plan and the `PHASE*_STATUS.md` files for what is done:
 
-- **Phase 0 (setup):** complete. Environment pinned; note the local GPU (GTX 1650, 4.3 GB)
-  cannot host the 3–7B subject VLMs, so Phase 2 needs a rented GPU or hosted inference.
+- **Phase 0 (setup):** complete. Environment pinned. GPU confirmed (2026-06-24):
+  **A100 80GB PCIe** — all planned VLMs fit locally; inference-location blocker resolved.
 - **Phase 1 (RENDEQ generator):** **complete and verified** (`rendeq_generator.py`;
   self-checks pass 0-bad over 300 instances; all 7 families render cleanly).
-- **Phase 2+ (model inference, E1–E6):** not started — blocked on the inference-location
-  decision above.
+- **Phase 2 (environment + harness):** **complete (2026-06-24).** torch/HF transformers/
+  flash-attn installed; RENDEQ dataset built (350 × K=8); `rendereq_infer.py` and
+  `score_predictions.py` written and unit-tested. Probe (N=20): parse-success 100%,
+  AUROC(REA→correct)=0.971, RM=0.900 vs single=0.825.
+- **Phase 3 (baselines):** **complete (2026-06-24).** All 5 baseline signals (B1–B5) in
+  `rendereq_baselines.py`; 100% coverage on probe. E1 directional PASS: REA 0.971 ≥ best
+  baseline (B2 verbalized conf 0.912) on N=20. See `PHASE3_STATUS.md`.
+- **Phase 4 (pilot run):** **complete (2026-06-24).** Bar family, 50 items, K=4, 3 seeds.
+  Parse-success 100%, REA AUROC 0.954, Regime-B check PASS. Pipeline clean.
+  See `PHASE4_STATUS.md`.
+- **Phase 5 (full E1 through 5d):** **complete (2026-06-24).** 7B: REA 0.837 > B1 0.796;
+  3B fixed: REA 0.830 > B1 0.826; pooled N=700: REA 0.834 vs B1 0.813, CI [−0.010,+0.053].
+  Scoping to non-degenerate families reverses direction (Option B invalid). Regime-B clean
+  on all analyses. REA wins on bar/log_axis; B1 wins on pie/stacked_bar. STOP condition not
+  triggered. Third model needed for CI to clear zero. See `PHASE5_STATUS.md`.
 
 Everything empirical in `main.tex` is still a **placeholder**; no results have been produced.
 

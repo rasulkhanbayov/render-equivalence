@@ -414,6 +414,19 @@ STYLE_SPACE: Dict[str, List[Any]] = {
     "tick_density": ["sparse", "normal", "dense"],
     "legend_loc": ["best", "upper right", "outside"],
     "dpi": [80, 110, 150],
+    # --- perceptual-difficulty axes (vary visual presentation, not data or answer) ---
+    # bar/grouped_bar/log_axis: orientation (horizontal vs vertical bars)
+    "bar_orient": ["vertical", "horizontal"],
+    # stacked_bar: subseries stack order (index permutation as string label)
+    "stack_order": ["original", "reversed", "by_total_asc"],
+    # pie: starting angle in degrees
+    "pie_start_angle": [0, 90, 180, 270],
+    # pie: which slice index to explode (pull out), -1 = none
+    "pie_explode": [-1, 0, 1],
+    # line: drawing style variant
+    "line_style": ["solid", "dashed_minor", "stepped"],
+    # scatter: axis range padding ("tight" clips to data range; "zero" includes origin)
+    "axis_zero": [False, True],
 }
 
 
@@ -566,62 +579,135 @@ def _apply_grid_ticks(ax, theta):
         ax.yaxis.set_major_locator(mticker.MaxNLocator(n))
 
 
+def _sorted_order(labels, values, sort_key: str) -> np.ndarray:
+    """Return index permutation for bar_sort. Values may be 1-D or 2-D (grouped/stacked)."""
+    v1d = np.asarray(values, float)
+    if v1d.ndim > 1:
+        v1d = v1d.sum(axis=1)
+    if sort_key == "ascending":
+        return np.argsort(v1d)
+    if sort_key == "descending":
+        return np.argsort(v1d)[::-1]
+    return np.arange(len(v1d))   # "original"
+
+
 def _render_matplotlib(inst: Instance, theta, out_dir, base) -> str:
     plt = _mpl_setup(theta)
     d = inst.data
     fig, ax = plt.subplots(figsize=theta.get("aspect_ratio", (6, 4)),
                            dpi=theta.get("dpi", 110))
     fam = d.family
+    orient = theta.get("bar_orient", "vertical")
 
     if fam in ("bar", "log_axis"):
-        colors = _palette_colors(theta.get("palette"), len(d.labels))
-        idx = np.arange(len(d.labels))
-        ax.bar(idx, d.values, color=colors)
+        labels_s = d.labels
+        vals_s = d.values
+        colors = _palette_colors(theta.get("palette"), len(labels_s))
+        idx = np.arange(len(labels_s))
+        if orient == "horizontal":
+            ax.barh(idx, vals_s, color=colors)
+            ax.set_yticks(idx)
+            ax.set_yticklabels(labels_s)
+        else:
+            ax.bar(idx, vals_s, color=colors)
+            ax.set_xticks(idx)
+            ax.set_xticklabels(labels_s, rotation=30, ha="right")
         if fam == "log_axis" and d.meta.get("log_y"):
-            ax.set_yscale("log")
-        ax.set_xticks(idx)
-        ax.set_xticklabels(d.labels, rotation=30, ha="right")
+            if orient == "horizontal":
+                ax.set_xscale("log")
+            else:
+                ax.set_yscale("log")
     elif fam == "grouped_bar":
         vals = np.asarray(d.values, float)
-        ng, ns = vals.shape
+        labels_s = d.labels
+        vals_s = vals
+        ng, ns = vals_s.shape
         width = 0.8 / ns
         idx = np.arange(ng)
         colors = _palette_colors(theta.get("palette"), ns)
-        for s in range(ns):
-            ax.bar(idx + s * width, vals[:, s], width=width,
-                   label=d.meta["subseries"][s], color=colors[s])
-        ax.set_xticks(idx + width * (ns - 1) / 2)
-        ax.set_xticklabels(d.labels, rotation=30, ha="right")
+        if orient == "horizontal":
+            for s in range(ns):
+                ax.barh(idx + s * width, vals_s[:, s], height=width,
+                        label=d.meta["subseries"][s], color=colors[s])
+            ax.set_yticks(idx + width * (ns - 1) / 2)
+            ax.set_yticklabels(labels_s)
+        else:
+            for s in range(ns):
+                ax.bar(idx + s * width, vals_s[:, s], width=width,
+                       label=d.meta["subseries"][s], color=colors[s])
+            ax.set_xticks(idx + width * (ns - 1) / 2)
+            ax.set_xticklabels(labels_s, rotation=30, ha="right")
         _legend(ax, theta)
     elif fam == "stacked_bar":
         vals = np.asarray(d.values, float)
-        ng, ns = vals.shape
+        labels_s = d.labels
+        vals_s = vals
+        ng, ns = vals_s.shape
+        # stack_order permutes subseries (layer order)
+        so = theta.get("stack_order", "original")
+        if so == "reversed":
+            sub_ord = list(range(ns - 1, -1, -1))
+        elif so == "by_total_asc":
+            sub_ord = list(np.argsort(vals_s.sum(axis=0)))
+        else:
+            sub_ord = list(range(ns))
+        subseries_names = d.meta["subseries"]
         colors = _palette_colors(theta.get("palette"), ns)
         idx = np.arange(ng)
         bottom = np.zeros(ng)
-        for s in range(ns):
-            ax.bar(idx, vals[:, s], bottom=bottom,
-                   label=d.meta["subseries"][s], color=colors[s])
-            bottom += vals[:, s]
-        ax.set_xticks(idx)
-        ax.set_xticklabels(d.labels, rotation=30, ha="right")
+        if orient == "horizontal":
+            for s in sub_ord:
+                ax.barh(idx, vals_s[:, s], left=bottom,
+                        label=subseries_names[s], color=colors[s])
+                bottom += vals_s[:, s]
+            ax.set_yticks(idx)
+            ax.set_yticklabels(labels_s)
+        else:
+            for s in sub_ord:
+                ax.bar(idx, vals_s[:, s], bottom=bottom,
+                       label=subseries_names[s], color=colors[s])
+                bottom += vals_s[:, s]
+            ax.set_xticks(idx)
+            ax.set_xticklabels(labels_s, rotation=30, ha="right")
         _legend(ax, theta)
     elif fam == "line":
         colors = _palette_colors(theta.get("palette"), d.values.shape[0])
+        ls_style = theta.get("line_style", "solid")
         for s in range(d.values.shape[0]):
-            ax.plot(d.x, d.values[s], marker=theta.get("marker", "o"),
-                    label=d.labels[s], color=colors[s])
+            if ls_style == "dashed_minor":
+                ax.plot(d.x, d.values[s], linestyle="--",
+                        marker=theta.get("marker", "o"),
+                        label=d.labels[s], color=colors[s])
+            elif ls_style == "stepped":
+                ax.step(d.x, d.values[s], where="mid",
+                        label=d.labels[s], color=colors[s])
+            else:
+                ax.plot(d.x, d.values[s], marker=theta.get("marker", "o"),
+                        label=d.labels[s], color=colors[s])
         _legend(ax, theta)
     elif fam == "scatter":
         x, y = d.values[0], d.values[1]
         ax.scatter(x, y, marker=theta.get("marker", "o"),
                    color=_palette_colors(theta.get("palette"), 1)[0])
+        if theta.get("axis_zero", False):
+            # Include origin; keep data visible
+            ax.set_xlim(left=min(0, x.min() * 1.05))
+            ax.set_ylim(bottom=min(0, y.min() * 1.05))
     elif fam == "pie":
         colors = _palette_colors(theta.get("palette"), len(d.labels))
-        ax.pie(d.values, labels=d.labels, colors=colors, autopct="%1.0f%%")
+        start = theta.get("pie_start_angle", 0)
+        explode_idx = theta.get("pie_explode", -1)
+        explode = None
+        if explode_idx >= 0 and explode_idx < len(d.labels):
+            explode = [0.0] * len(d.labels)
+            explode[explode_idx] = 0.1
+        ax.pie(d.values, labels=d.labels, colors=colors, autopct="%1.0f%%",
+               startangle=start, explode=explode)
 
-    if fam != "pie":
+    if fam not in ("pie",):
         _apply_grid_ticks(ax, theta)
+        if theta.get("axis_zero", False) and fam not in ("scatter", "log_axis"):
+            ax.set_ylim(bottom=0)
     fig.tight_layout()
     path = os.path.join(out_dir, base + ".png")
     fig.savefig(path)
@@ -643,27 +729,67 @@ def _render_plotly(inst: Instance, theta, out_dir, base) -> str:
     w, h = theta.get("aspect_ratio", (6, 4))
     fig = go.Figure()
     fam = d.family
+    orient = theta.get("bar_orient", "vertical")
+    bar_orientation = "h" if orient == "horizontal" else "v"
+
     if fam in ("bar", "log_axis"):
-        fig.add_bar(x=d.labels, y=list(map(float, d.values)))
+        labels_s = list(d.labels)
+        vals_s = [float(v) for v in d.values]
+        if bar_orientation == "h":
+            fig.add_bar(y=labels_s, x=vals_s, orientation="h")
+        else:
+            fig.add_bar(x=labels_s, y=vals_s)
         if fam == "log_axis" and d.meta.get("log_y"):
-            fig.update_yaxes(type="log")
+            if bar_orientation == "h":
+                fig.update_xaxes(type="log")
+            else:
+                fig.update_yaxes(type="log")
     elif fam == "grouped_bar":
         vals = np.asarray(d.values, float)
-        for s in range(vals.shape[1]):
-            fig.add_bar(x=d.labels, y=vals[:, s], name=d.meta["subseries"][s])
+        labels_s = list(d.labels)
+        vals_s = vals
+        for s in range(vals_s.shape[1]):
+            if bar_orientation == "h":
+                fig.add_bar(y=labels_s, x=vals_s[:, s],
+                            name=d.meta["subseries"][s], orientation="h")
+            else:
+                fig.add_bar(x=labels_s, y=vals_s[:, s], name=d.meta["subseries"][s])
         fig.update_layout(barmode="group")
     elif fam == "stacked_bar":
         vals = np.asarray(d.values, float)
-        for s in range(vals.shape[1]):
-            fig.add_bar(x=d.labels, y=vals[:, s], name=d.meta["subseries"][s])
+        labels_s = list(d.labels)
+        vals_s = vals
+        so = theta.get("stack_order", "original")
+        if so == "reversed":
+            sub_ord = list(range(vals_s.shape[1] - 1, -1, -1))
+        elif so == "by_total_asc":
+            sub_ord = list(np.argsort(vals_s.sum(axis=0)))
+        else:
+            sub_ord = list(range(vals_s.shape[1]))
+        for s in sub_ord:
+            if bar_orientation == "h":
+                fig.add_bar(y=labels_s, x=vals_s[:, s],
+                            name=d.meta["subseries"][s], orientation="h")
+            else:
+                fig.add_bar(x=labels_s, y=vals_s[:, s], name=d.meta["subseries"][s])
         fig.update_layout(barmode="stack")
     elif fam == "line":
+        ls_style = theta.get("line_style", "solid")
+        dash = "dash" if ls_style == "dashed_minor" else "solid"
         for s in range(d.values.shape[0]):
-            fig.add_scatter(x=d.x, y=d.values[s], mode="lines+markers", name=d.labels[s])
+            mode = "lines" if ls_style == "stepped" else "lines+markers"
+            fig.add_scatter(x=d.x, y=d.values[s], mode=mode,
+                            name=d.labels[s], line=dict(dash=dash))
     elif fam == "scatter":
         fig.add_scatter(x=d.values[0], y=d.values[1], mode="markers")
     elif fam == "pie":
-        fig.add_pie(labels=d.labels, values=list(map(float, d.values)))
+        start = theta.get("pie_start_angle", 0)
+        explode_idx = theta.get("pie_explode", -1)
+        pull = [0.0] * len(d.labels)
+        if explode_idx >= 0 and explode_idx < len(d.labels):
+            pull[explode_idx] = 0.1
+        fig.add_pie(labels=d.labels, values=list(map(float, d.values)),
+                    rotation=start, pull=pull)
     tmpl = {"dark_background": "plotly_dark", "grid": "plotly",
             "minimal": "simple_white"}.get(theta.get("theme"), "plotly_white")
     fig.update_layout(template=tmpl, width=int(w * theta.get("dpi", 110)),

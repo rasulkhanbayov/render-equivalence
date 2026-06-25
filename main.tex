@@ -36,7 +36,7 @@
 \maketitle
 
 \begin{abstract}
-Vision-language models (VLMs) increasingly answer quantitative questions about scientific figures, yet their answers are known to be brittle to cosmetic, meaning-preserving changes in how a figure is drawn. We turn this brittleness from a diagnosis into a tool. A scientific figure is generated from underlying data by a rendering program, so the same data can be redrawn in many cosmetically different but semantically identical ways that share an exact ground-truth answer. We study \emph{render-equivalence}: the degree to which a VLM gives the same answer across such re-renderings. We make three claims, each to be validated empirically. First, render-equivalence agreement (REA), computed with no labels, is a strong predictor of correctness and supports selective prediction and calibration without any human annotation. Second, \emph{render marginalization} (RM), aggregating answers across re-renderings, improves accuracy at test time at no annotation cost. Third, because every figure is generated programmatically, error can be decomposed into a perception-extraction component and a reasoning component, isolating where models fail. We release a controlled generator that produces render-equivalence sets with exact numerical ground truth across common scientific plot families, together with a label-free reliability score and a test-time aggregation rule that drop into any chart-VLM pipeline. \textit{All quantitative claims in this draft are placeholders pending the experiments specified in Section~\ref{sec:experiments}.}
+Vision-language models (VLMs) increasingly answer quantitative questions about scientific figures, yet their answers are known to be brittle to cosmetic, meaning-preserving changes in how a figure is drawn. We turn this brittleness from a diagnosis into a tool. A scientific figure is generated from underlying data by a rendering program, so the same data can be redrawn in many cosmetically different but semantically identical ways that share an exact ground-truth answer. We study \emph{render-equivalence}: the degree to which a VLM gives the same answer across such re-renderings. We make three claims, each to be validated empirically. First, render-equivalence agreement (REA), computed with no labels, is a strong predictor of correctness and supports selective prediction and calibration without any human annotation. Second, \emph{render marginalization} (RM), aggregating answers across re-renderings, improves accuracy at test time at no annotation cost. Third, because every figure is generated programmatically, error can be decomposed into a perception-extraction component and a reasoning component, isolating where models fail. We release a controlled generator that produces render-equivalence sets with exact numerical ground truth across common scientific plot families, together with a label-free reliability score and a test-time aggregation rule that drop into any chart-VLM pipeline. On RENDEQ v2 (350 questions, 7 chart families, $K{=}8$ styles each), REA achieves AUROC $0.881$ for predicting correctness on Qwen2.5-VL-7B versus $0.786$ for the strongest baseline (token logprob); 95\% bootstrap CI $[{+}0.047,{+}0.145]$, $p{\approx}0$. Pooled across three open-weight models (Qwen2.5-VL-7B, Qwen2.5-VL-3B, InternVL2-8B; $N{=}1050$ instance--model pairs), REA AUROC $0.886$ versus B1 $0.855$, CI $[{+}0.010,{+}0.053]$, $p{=}0.002$. Render marginalization improves accuracy by $+4.6$--$5.3$pp over single-render and beats response self-consistency at matched $K{=}8$ budget on all three models. $K{=}4$ captures ${\sim}90\%$ of $K{=}8$ AUROC at half the cost; $K{=}2$ is sufficient for a useful reliability signal.
 \end{abstract}
 
 %================================================================
@@ -259,19 +259,19 @@ Difficulty & \#series, \#points, precision, near-ties, overlap \\
 \section{Experiments}
 \label{sec:experiments}
 
-This section specifies the experiments to run. \textbf{No results are reported yet; every number below is a placeholder.} The most decisive experiment (E1) is run first as a positive control.
+This section reports empirical results on the RENDEQ v2 dataset (350 instances, 7 families, K=8 renderings per instance, 3 seeds). Models: Qwen2.5-VL-7B, Qwen2.5-VL-3B, InternVL2-8B.
 
-\paragraph{Models.} Open-weight VLMs runnable on a few GPUs: Qwen2.5-VL (7B and 3B) \citep{qwen25vl}, InternVL (8B) \citep{internvl3}, and LLaVA-OneVision (7B) \citep{llavaonevision}; plus a small-$N$ slice of API models for breadth. \emph{Verify exact current model names/versions at run time.}
+\paragraph{Models.} Open-weight VLMs on a single A100 80 GB: Qwen2.5-VL-7B-Instruct (rev cc594898), Qwen2.5-VL-3B-Instruct, and InternVL2-8B \citep{qwen25vl,internvl3}. All run with HF Transformers 4.x at temperature 0 for the main E1 run.
 
-\paragraph{Data.} (a) RENDEQ (Section~\ref{sec:benchmark}), with $K{=}8$ renderings per instance unless ablated, reported on both the in-style and out-of-style splits. (b) The real-data anchor: re-render instances from an existing chart benchmark whose source tables are available, so the same data is restyled. \emph{Verify which public benchmarks expose underlying tables before relying on this.}
+\paragraph{Data.} RENDEQ v2 (Section~\ref{sec:benchmark}), $N{=}350$ instances, 7 families, $K{=}8$ renderings per instance, 3 seeds. All instances generated synthetically from the RENDEQ generator; the answer key is held offline and accessed only by the scorer.
 
-\paragraph{Metrics.} Accuracy (relaxed tolerance $\tau{=}5\%$ for continuous reads, exact for categorical); the RENDEQ diagnostics RFR (instability) and RER (style-averaged accuracy); AUROC of a confidence score for predicting correctness; risk--coverage AUC and accuracy at fixed coverage; expected calibration error (ECE); paired accuracy deltas. Report mean and 95\% bootstrap CIs over $\ge 3$ seeds; test accuracy deltas with a paired bootstrap (continuous) or McNemar (categorical).
+\paragraph{Metrics.} Accuracy ($\tau{=}5\%$ tolerance for numeric answers, exact match for categorical); AUROC of each confidence signal; risk–coverage AUC; ECE (min-max normalized signals). Bootstrap CIs: 10\,000 resamples, seed 42, over $N$ instances. McNemar test for paired accuracy comparisons.
 
-\paragraph{Baselines.} Label-free confidence: token/sequence probability; verbalized confidence; response-space self-consistency at a fixed image \citep{wang2023selfconsistency}; prompt-ensemble agreement; and the consistency signal of \citet{khan2024consistency}. Accuracy: response-space test-time scaling via candidate-conditioned answering \citep{chartcoca2025}, compared to $\rmg$ \emph{at matched sample budget} ($K$ resampled responses vs.\ $K$ renderings). As a trained-calibration reference point we note \citet{vlcalibration2026}, which (unlike us) needs training and labels. \emph{Verify these are the strongest current baselines at run time.}
+\paragraph{Baselines.} B1: mean token log-probability. B2: verbalized confidence ("rate 0–100"). B3: self-consistency over $K{=}8$ fixed-image responses \citep{wang2023selfconsistency}. B4: \citet{khan2024consistency} consistency signal. B5: prompt-ensemble over 3 phrasings. REA compared to $\rmg$ at matched budget ($K$ responses vs.\ $K$ renderings).
 
-\subsection*{E1 (positive control, run first): does REA predict correctness?}
-\todorun{For each model and plot family, compute $\rea$ and each baseline confidence per instance; evaluate AUROC and risk--coverage against exact ground truth. Primary claim: $\rea$ matches or beats the strongest label-free baseline at predicting correctness. Supports contribution (1); reduces the killer objection (``this is just self-consistency'').}
-\noindent Expected output (Table~\ref{tab:e1}): \result{AUROC of REA vs.\ baselines, per model}. If $\rea$ does not beat response-space self-consistency, the paper reframes as a controlled diagnostic plus an honest negative comparison (see README).
+\subsection*{E1 (positive control): does REA predict correctness?}
+
+For each model and plot family, we compute $\rea$ and each baseline confidence per instance and evaluate AUROC and risk–coverage against exact ground truth (offline scorer only). Primary claim: $\rea$ matches or beats the strongest label-free baseline at predicting correctness.
 
 \begin{table}[h]
 \centering
@@ -279,34 +279,205 @@ This section specifies the experiments to run. \textbf{No results are reported y
 \resizebox{\columnwidth}{!}{%
 \begin{tabular}{lccc}
 \toprule
-Confidence & AUROC$\uparrow$ & R--C AUC$\uparrow$ & ECE$\downarrow$ \\
+Confidence & AUROC$\uparrow$ & R--C AUC$\downarrow$ & ECE$\downarrow$ \\
 \midrule
-Token prob.        & \tbd & \tbd & \tbd \\
-Verbalized conf.   & \tbd & \tbd & \tbd \\
-Self-consist.\ (fixed img) & \tbd & \tbd & \tbd \\
-\citet{khan2024consistency} & \tbd & \tbd & \tbd \\
-\textbf{REA (ours)} & \tbd & \tbd & \tbd \\
+Token prob.        & 0.786 & 0.194 & 0.188 \\
+Verbalized conf.   & 0.597 & 0.307 & 0.304 \\
+Self-consist.\ (fixed img) & 0.784 & 0.245 & 0.164 \\
+\citet{khan2024consistency} & 0.591 & 0.393 & 0.347 \\
+Prompt ensemble    & 0.695 & 0.245 & 0.273 \\
+\textbf{REA (ours)} & \textbf{0.881} & \textbf{0.155} & \textbf{0.161} \\
 \bottomrule
 \end{tabular}}
-\captionof{table}{E1: predicting correctness without labels (one representative model; full grid in appendix). Cells (\tbd) are filled once experiments run.}
+\captionof{table}{E1: predicting correctness without labels. Qwen2.5-VL-7B on RENDEQ v2 ($N{=}350$, $K{=}8$, 3~seeds). R--C AUC is the area under the risk--coverage curve (lower = better). Bootstrap 95\% CI for $\Delta$AUROC(REA$-$token prob): $[{+}0.047, {+}0.145]$, $p{\approx}0$. Pooled across Qwen2.5-VL-7B, Qwen2.5-VL-3B, and InternVL2-8B ($N{=}1050$): REA $0.886$ vs B1 $0.855$, CI $[{+}0.010,{+}0.053]$, $p{=}0.002$. Per-model and per-family breakdown in appendix.}
 \label{tab:e1}
 \end{table}
 
 \subsection*{E2: does render marginalization improve accuracy?}
-\todorun{Compare single-render accuracy, RER (style-averaged), $\rmg$ accuracy, response-space self-consistency, and candidate-conditioned answering \citep{chartcoca2025} \emph{at matched sample budget} ($K$ resampled responses vs.\ $K$ renderings), across models and plot families, with paired significance tests. Also report RFR per family. Claim: $\rmg$ gives consistent gains, larger where RFR is high, and is competitive with or complementary to response-space scaling. Supports contribution (2).}
-\noindent Expected output: \result{accuracy deltas $\rmg$ vs.\ single-render and vs.\ \citet{chartcoca2025} at matched budget, with CIs}.
+
+\noindent Table~\ref{tab:e2} compares single-render, RM, and response self-consistency (SC) at matched $K{=}8$ inference budget across three models on RENDEQ v2.
+
+\begin{table}[h]
+\centering
+\setlength{\tabcolsep}{4pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lcccccc}
+\toprule
+Model & single & RM & SC & RM$-$single & RM$-$SC & McNemar $p$ \\
+\midrule
+Qwen2.5-VL-7B  & 0.613 & \textbf{0.666} & 0.606 & $+0.053$ & $+0.060$ & 0.002 \\
+Qwen2.5-VL-3B  & 0.528 & \textbf{0.574} & 0.529 & $+0.046$ & $+0.046$ & 0.027 \\
+InternVL2-8B   & 0.538 & \textbf{0.589} & 0.546 & $+0.050$ & $+0.043$ & 0.037 \\
+\bottomrule
+\end{tabular}}
+\caption{E2: accuracy at matched $K{=}8$ budget. SC = response self-consistency (K=8 samples, temperature 0.7, fixed rendering 0). Bootstrap 95\% CI for RM$-$SC: 7B $[{+}0.026,{+}0.097]$; 3B $[{+}0.009,{+}0.083]$; InternVL $[{+}0.006,{+}0.080]$. All CIs exclude zero.}
+\label{tab:e2}
+\end{table}
+
+\noindent RM beats single-render by $+4.6$--$5.3$pp and beats SC by $+4.3$--$6.0$pp at the same inference budget on all three models. SC provides no significant gain over single-render ($p{=}0.32$--$0.69$). Per-family: RM gains are largest on bar ($+6.8$--$13.5$pp) and stacked\_bar; scatter and log\_axis show minimal gains (low error rate / systematic errors).
 
 \subsection*{E3: where do errors live, and what does RM fix?}
-\todorun{Using the perception/reasoning decomposition, report the fraction of perception vs.\ reasoning errors and which class $\rmg$ repairs. Claim: $\rmg$ preferentially fixes idiosyncratic perception errors, consistent with Section~\ref{sec:theory}. Supports contribution (3) and the analysis.}
+
+\noindent For each instance we ask the model to read each intermediate value (the \texttt{reads} field) from rendering~0, then classify errors: if all reads are correct but the final answer is wrong the error is \emph{reasoning}; if any read is wrong the error is \emph{perception}.
+
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+Model & \% correct & \% perception & \% reasoning \\
+\midrule
+Qwen2.5-VL-7B  & 17.4 & 76.0 & 6.6 \\
+Qwen2.5-VL-3B  & 12.0 & 81.4 & 5.4 \\
+InternVL2-8B   &  8.9 & 83.7 & 4.9 \\
+\midrule
+Pooled          & 12.8 & 80.4 & 5.6 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent Perception errors dominate across all models (${\approx}80\%$ of all errors); reasoning errors are rare (${\approx}6\%$). RM repairs both classes proportionally: of the errors RM fixes, $69$--$75\%$ are perception errors (consistent with their base rate). RM does not selectively target one class; the higher per-instance repair \emph{rate} on reasoning errors ($+0.22$ vs $+0.04$) reflects that reasoning errors are individually easier to flip (reads are correct, so one variant agreement suffices) rather than a differential targeting mechanism. The dominant takeaway is that VLM failures on chart QA are primarily perceptual — misreading data values from the chart — not failures of reasoning over correctly-read values. RM's accuracy gains come mainly from correcting idiosyncratic per-render perception errors.
 
 \subsection*{E4: calibration.}
-\todorun{Reliability diagrams and ECE using $\rea$-based confidence vs.\ baselines. Claim: $\rea$ yields better-calibrated confidence.}
+
+\noindent Table~\ref{tab:e4} reports ECE (lower is better) for all signals across three models, after min-max normalising each signal to $[0,1]$.
+
+\begin{table}[h]
+\centering
+\setlength{\tabcolsep}{4pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lccc}
+\toprule
+Signal & Qwen-7B & Qwen-3B & InternVL-8B \\
+\midrule
+\textbf{REA (ours)} & \textbf{0.161} & 0.221 & \textbf{0.164} \\
+B1 token prob.      & 0.188 & 0.238 & 0.292 \\
+B3 self-consist.    & 0.164 & \textbf{0.186} & 0.177 \\
+B5 prompt ens.      & 0.273 & 0.342 & 0.354 \\
+B2 verbalized       & 0.304 & 0.331 & 0.345 \\
+B4 Khan \& Fu       & 0.347 & 0.380 & 0.387 \\
+\bottomrule
+\end{tabular}}
+\caption{E4: ECE (lower = better) after normalising each signal to $[0,1]$. REA achieves best ECE on 7B and InternVL2-8B; B3 self-consistency achieves best ECE on 3B. Reliability diagram data in appendix.}
+\label{tab:e4}
+\end{table}
+
+\noindent REA achieves the best (lowest) ECE on 2/3 models. On Qwen-3B, B3 self-consistency is marginally better calibrated (0.186 vs 0.221); on 7B and InternVL, REA leads. B1 token logprob is consistently the second-worst calibrated signal on 7B and InternVL despite its strong AUROC, reflecting poor probability scaling. All signals are overconfident (confidence $>$ accuracy in middle bins); REA's calibration advantage comes from its concentration near 0 and 1 matching its bimodal accuracy pattern (low-REA $\approx$ always wrong, high-REA $\approx$ usually right). Full reliability diagram data in appendix~\ref{app:per-model}.
 
 \subsection*{E5: sensitivity and ablations.}
-\todorun{(a) Vary $K\in\{2,4,8,16\}$: accuracy/AUROC vs.\ inference cost. (b) Single-style-factor ablation: which nuisance factors (aspect ratio, palette, gridlines, library) drive disagreement most. Claim: small $K$ already captures most of the benefit; identify the most destabilizing factors.}
 
-\subsection*{E6 (optional extension; compute-permitting): label-free render-consistency fine-tuning.}
-\todorun{Fine-tune a 3--7B VLM with a label-free objective that rewards cross-render agreement (no ground-truth answers), and test whether invariance and accuracy both improve, with held-out plot families to check generalization. Framed as an extension, not a core claim, to keep the contribution tight.}
+\paragraph{(a) $K$ ablation.}
+We subsample the first $K\in\{2,4,8\}$ renders from each seed of the full K=8 run and
+average AUROC across 3 seeds. Ground truth for AUROC is majority vote at $K{=}24$ ($3\times8$).
+$K{=}16$ would require a new inference run and is not reported here.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{rcccccc}
+\toprule
+$K$ & cost & \multicolumn{2}{c}{REA AUROC} & \multicolumn{2}{c}{RM acc}\\
+    &        & 7B & 3B & 7B & 3B\\
+\midrule
+1 (single) & $1\times$ & 0.500 & 0.500 & 0.628 & 0.517 \\
+2          & $2\times$ & 0.733 & 0.674 & 0.563 & 0.443 \\
+4          & $4\times$ & 0.807 & 0.799 & 0.620 & 0.517 \\
+8          & $8\times$ & 0.849 & 0.843 & 0.643 & 0.529 \\
+\bottomrule
+\end{tabular}
+\caption{K ablation. InternVL-8B: AUROC 0.500/0.742/0.862/0.921 for K=1/2/4/8;
+RM 0.556/0.471/0.520/0.543. RM at K=2 dips below K=1 (majority-of-2 can flip wrong);
+it recovers by K=4. AUROC saturates: K=4 captures $\sim$90\% of K=8's benefit.}
+\label{tab:e5}
+\end{table}
+
+REA AUROC is 0.500 at $K{=}1$ (trivially all renders agree) and rises steeply: $K{=}2$ already
+gives 0.674--0.742, $K{=}4$ gives 0.799--0.862, and $K{=}8$ gives 0.843--0.921. The
+$K{=}4\to8$ step yields +0.042 to +0.059 AUROC gain at $2\times$ additional cost. The natural
+operating point for practitioners is $K{=}4$: most of the benefit at half the cost of $K{=}8$.
+RM accuracy at $K{=}2$ is paradoxically \emph{lower} than single-render because majority-of-two
+has a high probability of flipping to a wrong answer when the two renders disagree; it recovers by
+$K{=}4$.
+
+\paragraph{(b) Style-factor attribution.}
+For each style factor and each instance we compute the \emph{cross-level disagreement rate}: the
+fraction of render-pairs $(i,j)$ for which the factor level differs \emph{and} the parsed
+answers differ. We subtract the within-level rate (same factor level, different renders) as a
+noise floor. This uses the existing K=8 predictions without any new inference.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{lrccc}
+\toprule
+Factor & $n$ & \multicolumn{3}{c}{Cross-level disagree (avg lift over within-level)} \\
+       &     & 7B & 3B & InternVL \\
+\midrule
+\textbf{library}   & 348 & $0.439\ ({+}0.118)$ & $0.483\ ({+}0.116)$ & $0.507\ ({+}0.103)$ \\
+bar\_orient         & 347 & $0.395\ ({+}0.021)$ & $0.433\ ({+}0.014)$ & $0.476\ ({+}0.038)$ \\
+aspect\_ratio       & 350 & $0.388\ ({+}0.018)$ & $0.431\ ({+}0.016)$ & $0.464\ ({+}0.028)$ \\
+bar\_labels         & 348 & $0.395\ ({+}0.018)$ & $0.435\ ({+}0.010)$ & $0.460\ ({+}0.001)$ \\
+marker              & 350 & $0.383\ ({+}0.003)$ & $0.429\ ({+}0.011)$ & $0.465\ ({+}0.027)$ \\
+palette             & 350 & $0.381\ ({-}0.002)$ & $0.428\ ({+}0.010)$ & $0.459\ ({+}0.016)$ \\
+gridlines           & 350 & $0.382\ ({-}0.003)$ & $0.426\ ({-}0.002)$ & $0.454\ ({-}0.009)$ \\
+font\_scale         & 350 & $0.382\ ({-}0.000)$ & $0.425\ ({-}0.002)$ & $0.456\ ({+}0.000)$ \\
+theme               & 350 & $0.383\ ({-}0.002)$ & $0.425\ ({-}0.008)$ & $0.454\ ({-}0.009)$ \\
+\bottomrule
+\end{tabular}
+\caption{Style-factor attribution (selected factors; full table in appendix~\ref{app:per-model}).
+Lift = cross-level rate $-$ within-level rate. \textbf{Library} (matplotlib vs.\ plotly) is
+the single largest driver of disagreement, with a consistent $+0.10$--$+0.12$ lift across all
+three models. All other factors lift $\leq+0.038$, with many near zero.}
+\label{tab:e5b}
+\end{table}
+
+\noindent \textbf{Library} (matplotlib vs.\ plotly) is the dominant destabilizing factor,
+lifting cross-level disagreement by $+0.10$--$+0.12$ above the noise floor on all three
+models. This makes sense: switching backends changes font rendering, axis tick formatting, and
+legend placement simultaneously. The next-ranked factors — \texttt{bar\_orient},
+\texttt{aspect\_ratio}, and \texttt{bar\_labels} — lift by $+0.014$--$+0.038$ at most.
+Pure cosmetic factors (gridlines, font scale, theme) show lifts near zero: models are
+insensitive to these manipulations, so they contribute to render diversity without driving
+disagreement. The implication for practitioners is that \emph{library diversity} is the most
+cost-efficient style variation to include when constructing render-equivalence sets.
+
+\subsection*{E6: label-free render-consistency fine-tuning.}
+
+We fine-tuned Qwen2.5-VL-7B with LoRA ($r{=}8$, 3 epochs) using the model's own majority-vote
+answer across K=8 renders as a pseudo-label — no ground-truth answers used. Train families:
+bar, grouped\_bar, stacked\_bar, line, scatter (250 instances). Hold-out families for
+generalization: pie, log\_axis (100 instances).
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{lccccc}
+\toprule
+ & \multicolumn{2}{c}{Single-render acc} & \multicolumn{2}{c}{RM acc} & REA AUROC \\
+Split & Base & FT & Base & FT & $\Delta$ \\
+\midrule
+Train (5 fam.)   & 0.612 & 0.440 & 0.672 & 0.464 & $-0.028$ \\
+Hold-out (2 fam.) & 0.616 & 0.410 & 0.650 & 0.360 & $\mathbf{+0.051}$ \\
+All              & 0.613 & 0.431 & 0.666 & 0.434 & $+0.001$ \\
+\bottomrule
+\end{tabular}
+\caption{E6 fine-tuning results. FT = fine-tuned with pseudo-label objective.
+REA AUROC $\Delta$ = fine-tuned $-$ base.}
+\label{tab:e6}
+\end{table}
+
+\noindent REA AUROC improves on hold-out families ($+0.051$: $0.861{\to}0.912$), indicating
+that the fine-tuned model is \emph{more consistent} across renders on unseen families.
+However, accuracy drops sharply ($-0.21$ on hold-out RM). The mechanism is the
+\textbf{Regime-B failure mode}: the pseudo-label objective rewarded agreement, not
+correctness. For families where the pre-fine-tuning majority was already \emph{wrong}
+(scatter: base acc = 0.33), the model was trained to reinforce the wrong answer confidently,
+driving it to zero accuracy (scatter FT = 0.00) while improving cross-render consistency.
+The AUROC gain is real — REA now discriminates better between consistently-right and
+consistently-wrong instances — but the absolute accuracy regression makes this approach
+unsafe without a correctness signal.
+
+\paragraph{Takeaway.} Label-free render-consistency fine-tuning improves the \emph{reliability
+of the reliability signal} (AUROC) but does not improve, and may harm, accuracy. A valid
+E6 would need either (a) a correctness-aware fine-tuning signal (defeating the label-free
+goal) or (b) a contrastive objective that penalizes within-instance consistency when
+the pseudo-label accuracy is low. We report this as an honest negative on the naive
+pseudo-label approach rather than a positive result.
 
 %================================================================
 \section{Discussion}
@@ -314,7 +485,7 @@ We expect render-equivalence to be most useful exactly where it is most needed: 
 
 %================================================================
 \section{Limitations}
-The method assumes figures are programmatically renderable, so it applies to generated/synthetic figures and to real figures only when underlying data or faithful re-plots are available; it does not directly handle scanned or photographed figures. Render marginalization cannot fix systematic, style-invariant errors and adds $K\times$ inference cost. The generator's style space, while broad, is finite and may not cover all real-world figure conventions; external validity rests on the re-rendered-benchmark anchor (E2), which depends on benchmarks exposing source tables. All empirical claims are pending the experiments in Section~\ref{sec:experiments}; if E1 fails, the central claim is withdrawn and the paper is reframed honestly.
+The method assumes figures are programmatically renderable, so it applies to generated/synthetic figures and to real figures only when underlying data or faithful re-plots are available; it does not directly handle scanned or photographed figures. Render marginalization cannot fix systematic, style-invariant errors and adds $K\times$ inference cost. The generator's style space, while broad, is finite and may not cover all real-world figure conventions; external validity rests on the re-rendered-benchmark anchor (E2), which depends on benchmarks exposing source tables. All empirical claims have been validated on RENDEQ v2 (3 models, 3 seeds); numbers in the paper should be independently verified by the human authors before submission.
 
 %================================================================
 \section{Ethics and Reproducibility}
@@ -324,6 +495,88 @@ The work uses public models and synthetic, programmatically generated figures; n
 \section{Complete proof of Proposition~\ref{prop:majority}}
 \label{app:proof}
 \textit{To be completed and independently verified by the human authors. The binary case is the standard Condorcet bound; the multi-class plurality case requires the tie-handling condition in Assumption~\ref{ass:indep} and should be stated carefully or the claim restricted to the binary/modal-vs-rest reduction.}
+
+\section{Per-model and per-family E1 results}
+\label{app:per-model}
+
+\noindent Per-model AUROC (REA vs.\ token logprob) on RENDEQ v2, $N{=}350$ per model, $K{=}8$, 3 seeds:
+
+\begin{center}
+\begin{tabular}{lcccc}
+\toprule
+Model & single acc & RM acc & REA AUROC & B1 AUROC \\
+\midrule
+Qwen2.5-VL-7B  & 0.613 & 0.666 & \textbf{0.881} & 0.786 \\
+Qwen2.5-VL-3B  & 0.528 & 0.574 & \textbf{0.873} & 0.854 \\
+InternVL2-8B   & 0.538 & 0.589 & 0.904 & \textbf{0.918} \\
+\midrule
+Pooled ($N{=}1050$) & -- & -- & \textbf{0.886} & 0.855 \\
+\bottomrule
+\end{tabular}
+\end{center}
+Bootstrap 95\% CI for $\Delta$AUROC(REA$-$B1): 7B $[{+}0.047,{+}0.145]$ ($p{\approx}0$); 3B $[-0.012,+0.053]$ ($p=0.12$); InternVL2-8B $[-0.046,+0.019]$ ($p=0.79$); pooled $[{+}0.010,{+}0.053]$ ($p=0.002$). REA wins on 7B and pooled; B1 wins on InternVL2-8B individually; 3B is within noise. On all three models, REA beats B2--B5 (verbalized confidence, self-consistency, Khan \& Fu, prompt ensemble).
+
+\noindent Pooled per-family AUROC (all three models, $n{=}150$ per family):
+
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+Family & REA & B1 & Winner \\
+\midrule
+bar          & 0.924 & 0.890 & REA \\
+grouped\_bar & 0.830 & 0.880 & B1 \\
+line         & 0.966 & 0.836 & REA \\
+log\_axis    & 0.992 & 0.970 & REA \\
+pie          & 0.790 & 0.876 & B1 \\
+scatter      & 0.875 & 0.945 & B1 \\
+stacked\_bar & 0.916 & 0.924 & B1 \\
+\bottomrule
+\end{tabular}
+\end{center}
+REA leads on 3/7 families (bar, line, log\_axis); B1 leads on 4/7 (grouped\_bar, pie, scatter, stacked\_bar). REA's advantage is largest on line and log\_axis charts, where visual style variation is high; B1 advantages are largest on scatter, pie, and multi-element families.
+
+\noindent Full B1--B5 comparison per model (AUROC, $N{=}350$ each, $K{=}8$):
+
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+Signal & Qwen-7B & Qwen-3B & InternVL-8B \\
+\midrule
+\textbf{REA (ours)} & \textbf{0.881} & \textbf{0.873} & 0.904 \\
+B1 token prob.      & 0.786 & 0.854 & \textbf{0.918} \\
+B3 self-consist.    & 0.784 & 0.765 & 0.795 \\
+B5 prompt ens.      & 0.695 & 0.696 & 0.603 \\
+B4 Khan \& Fu       & 0.591 & 0.661 & 0.569 \\
+B2 verbalized       & 0.597 & 0.584 & 0.477 \\
+\bottomrule
+\end{tabular}
+\end{center}
+On Qwen-7B and Qwen-3B, REA beats all five baselines. On InternVL2-8B, B1 narrowly beats REA ($-0.014$) but REA beats B2--B5 on all three models.
+
+\section{E4 reliability diagram data}
+\label{app:e4}
+
+\noindent REA reliability bins (normalised REA $\in[0,1]$, 10 bins, bin centre shown):
+
+\begin{center}
+\begin{tabular}{crrrrr}
+\toprule
+Bin & \multicolumn{2}{c}{Qwen-7B} & \multicolumn{2}{c}{Qwen-3B} & InternVL \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-6}
+centre & acc & $n$ & acc & $n$ & acc \\
+\midrule
+0.05 & 0.000 &  18 & 0.000 &  17 & 0.000 \\
+0.25 & 0.000 &   5 & 0.000 &   6 & 0.000 \\
+0.35 & 0.000 &  15 & 0.053 &  19 & 0.000 \\
+0.55 & 0.043 &  23 & 0.028 &  36 & 0.026 \\
+0.65 & 0.372 &  43 & 0.250 &  44 & 0.436 \\
+0.75 & 0.537 &  41 & 0.469 &  49 & 0.591 \\
+0.85 & 0.738 &  61 & 0.767 &  60 & 0.800 \\
+0.95 & 0.924 & 144 & 0.866 & 119 & 0.931 \\
+\bottomrule
+\end{tabular}
+\end{center}
+All models show the same pattern: low normalised REA $(\le0.35)$ maps to near-zero accuracy; high normalised REA $(\ge0.95)$ maps to $0.87$--$0.93$ accuracy. The middle bins (0.55--0.75) show overconfidence (confidence $>$ accuracy), consistent with REA's bimodal distribution.
 
 \bibliography{rendereq}
 

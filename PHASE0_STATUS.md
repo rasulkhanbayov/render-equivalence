@@ -16,80 +16,78 @@ Date run: 2026-06-23. Phase 0 of `EXPERIMENT_PLAN.md` (setup & decisions, no GPU
 - [ ] **Answer-parsing contract.** To be drafted at the start of Phase 2 (noted, not blocking
   Phase 1).
 
-## Environment (pinned)
+## Environment (confirmed 2026-06-24)
+
+> **Note:** The table originally recorded here (Python 3.13.5, torch 2.7.0+cu126, plotly,
+> bokeh present) was from a **different machine**. The actual instance environment is below.
 
 | Component | Version / status |
 |---|---|
-| Python | 3.13.5 |
-| numpy | 2.1.3 |
-| matplotlib | 3.10.0 |
-| plotly | 5.24.1 |
-| bokeh | 3.6.2 |
-| pandas | 2.2.3 |
-| Pillow | 11.1.0 |
-| torch | 2.7.0+cu126 (CUDA 12.6) |
-| transformers | 5.1.0 |
-| openai (SDK) | 2.17.0 |
-| vllm | not installed |
-| accelerate | not installed |
-| flash-attn | not installed |
-| qwen-vl-utils | not installed |
-| anthropic (SDK) | not installed |
-| google-generativeai (SDK) | not installed |
+| Python | 3.10.12 (system) |
+| numpy | 2.2.6 |
+| matplotlib | 3.10.9 |
+| plotly | **NOT installed** (needed for `library` style axis) |
+| kaleido | **NOT installed** (needed for plotly PNG export) |
+| pillow | 12.2.0 |
+| datasets | 4.8.5 |
+| huggingface_hub | 1.14.0 |
+| openai SDK | 2.32.0 |
+| anthropic SDK | 0.95.0 |
+| torch | **NOT installed** (Phase 2 prerequisite) |
+| transformers | **NOT installed** (Phase 2 prerequisite) |
+| vllm | **NOT installed** (Phase 2 prerequisite) |
+| accelerate | **NOT installed** (Phase 2 prerequisite) |
+| flash-attn | **NOT installed** (Phase 2 prerequisite) |
+| qwen-vl-utils | **NOT installed** (Phase 2 prerequisite) |
+| GPU | NVIDIA A100 80GB PCIe (81920 MiB, CUDA 12.2, driver 535.183.06) |
+| RAM | ~120 GB |
+| Root disk `/dev/vda1` | 97 GB, ~8.7 GB free (**92% used** — do NOT install model weights here) |
+| Ephemeral disk `/dev/vdb` | 738 GB, ~700 GB free — all weights and datasets go here |
 
-**Plotting coverage is good:** matplotlib + plotly + bokeh are all present, so the *library*
-style axis (a key nuisance factor in `Θ`) can be exercised immediately. Phase 1 (the RENDEQ
-generator) is **fully unblocked** — it needs no GPU and no inference stack.
+**Plotting:** only matplotlib is currently installed; the `library` style axis in the
+generator falls back to matplotlib-only until plotly + kaleido are installed in Phase 2.
+The generator self-checks still pass in this state (0 bad / 300 instances — confirmed in
+Phase 1). Full `library = {matplotlib, plotly}` coverage resumes after Phase 2a install.
 
-## Hard constraint discovered: local GPU cannot host the subject VLMs
+## GPU & compute environment (updated 2026-06-24)
+
+**Previous entry was recorded on a different (underpowered) machine.** The actual instance
+running this project has been confirmed as:
 
 ```
-torch CUDA available: True
-GPU0: NVIDIA GeForce GTX 1650, 4.3 GB VRAM
+GPU0: NVIDIA A100 80GB PCIe  —  81920 MiB VRAM, CUDA 12.2, driver 535.183.06
+RAM:  ~120 GB
+Disk: /dev/vda1  97 GB (8.7 GB free, 92% used)
+      /dev/vdb  738 GB ephemeral (700 GB free)
 ```
 
-A 4.3 GB GPU **cannot run** the planned subject models locally. For reference, Qwen2.5-VL-7B
-needs ~16 GB+ even quantized; the 3B needs ~8 GB+; InternVL-8B and LLaVA-OneVision-7B are
-larger still. So `vllm`/`accelerate`/`flash-attn` being absent is moot — local open-weight
-inference at the planned scale is not viable on this machine.
+This **fully resolves the Phase 0 blocker**. An A100 80 GB can host all planned subject
+models locally without quantization:
 
-This does **not** block Phase 1. It forces a decision before Phase 2 (inference).
+| Model | Approx VRAM needed | Fits on A100 80 GB? |
+|---|---|---|
+| Qwen2.5-VL-7B | ~16 GB (bf16) | **Yes** |
+| Qwen2.5-VL-3B | ~8 GB (bf16) | **Yes** |
+| InternVL2-8B | ~18 GB (bf16) | **Yes** |
+| LLaVA-OneVision-7B | ~16 GB (bf16) | **Yes** |
 
-## Open decision (needed before Phase 2, NOT before Phase 1)
+The open decision on inference location is **resolved: run locally with vLLM on this A100**.
+No rented GPU or hosted API is needed.
 
-How to run subject-model inference, given no capable local GPU:
-
-1. **Rented GPU** (cloud A100/L4/4090 by the hour) — run the planned open-weight grid
-   (Qwen2.5-VL-7B/3B, InternVL-8B, LLaVA-OneVision-7B) with vLLM. Closest to the plan as
-   written; keeps open-weight reproducibility. Cost: GPU-hours.
-2. **Hosted open-weight APIs** (e.g. a serverless inference provider that hosts Qwen2.5-VL /
-   InternVL) — no infra, pay per call; verify the exact served checkpoint/revision so results
-   are reproducible.
-3. **API models as the primary slice** — the plan currently scopes API models to a *small-N
-   breadth slice only* (cost). Promoting them to primary changes the contribution's framing
-   ("brittle deployable open VLMs") and should not be done lightly. The `openai` SDK is
-   already installed; one GPT-class model is reachable, but Claude/Gemini SDKs are not yet
-   installed.
-
-Recommendation: **option 1 (rented GPU)** to stay faithful to the plan and keep open-weight
-reproducibility; fall back to option 2 if GPU rental is impractical. Either way, **pin the
-exact served checkpoint/revision hash** when the path is chosen.
+**Phase 2 is now fully unblocked.** Install vLLM + accelerate + flash-attn, then proceed.
 
 ## What is unblocked right now
 
-- **Phase 1 (RENDEQ generator)** — no GPU, no inference. This is the longest pole and the
-  reusable artifact; it is the right next thing to build on this machine.
-- Phase 2 (inference harness) and Phase 3 (baselines that need logprobs) wait on the
-  inference-location decision above.
+- **Phase 2 (inference harness)** — A100 is available, all models fit. Install missing
+  inference stack (`vllm`, `accelerate`, `flash-attn`, `qwen-vl-utils`), then build harness.
+- Phase 3+ proceed in sequence after Phase 2 gate.
 
 ## Phase 0 gate
 
 > Gate (from the plan): "smoke test OK and models *located*."
 
 - Smoke test: **OK.**
-- Models *located*: **partially** — the models are identified, but the local GPU cannot host
-  them, so the *where-to-run* decision is open. Phase 1 proceeds regardless; the decision is
-  due before Phase 2.
+- Models *located*: **YES** — all 4 planned open-weight VLMs fit on the local A100 80 GB.
+  Inference location resolved: local vLLM.
 
-**Verdict: proceed to Phase 1.** Resolve the inference-location decision in parallel (it does
-not block generator work).
+**Verdict: Phase 0 fully complete. Proceed to Phase 2.**
